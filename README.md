@@ -38,6 +38,18 @@ The URL must be explicitly authorized and supported by yt-dlp. Source files are 
 
 ## Google Drive setup
 
+For a Mac-only installation, skip the Linux and Drive setup and run
+`python3 scripts/install_mac_worker.py` from a stable checkout on the Mac.
+Drop completed video files into
+`~/Library/Application Support/Sam Dailey Archiver/Inbox/`. The user agent
+checks every five minutes while signed in and writes directly to
+`~/Desktop/Sam Dailey/YYYY-MM-DD/`. No separate sync is required for that Mac.
+Run immediately with `launchctl kickstart gui/$(id -u)/com.samdailey.archive-worker`.
+Check service status with `launchctl print gui/$(id -u)/com.samdailey.archive-worker`
+and inspect `worker-error.log` next to the local configuration.
+The Mac must be awake for downloads. If the optional webhook pilot is enabled
+later, its remote queue can retain events while the Mac is offline.
+
 Keep the private phone inbox outside `My Drive/Sam Dailey/`, for example `My Drive/Sam Dailey Inbox/`. Install rclone on the Linux worker and run `rclone config` interactively. Create:
 
 - `sam-drive`: worker archive writer, preferably Drive scope `drive.file`. Because this scope only sees files created by that rclone identity, let the worker create the `Sam Dailey` archive tree.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib, json, logging, os, shutil, subprocess
+from urllib.error import HTTPError
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -101,7 +102,8 @@ def process_one(config: Config, db: Database, storage=None, now=None):
         delay=min(300,2 ** min(int(row["attempts"]),8))
         message=f"{type(exc).__name__}: {exc}"
         if row["source_kind"] == "webhook_mp4":
-            message = f"{type(exc).__name__}: webhook media processing failed; inspect post {row['post_id']}"
+            detail = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+            message = f"{detail}: webhook media processing failed; inspect post {row['post_id']}"
         if int(row["attempts"]) >= config.max_attempts: db.fail(row["id"],message)
         else: db.retry(row["id"],message,delay)
         return db.job(row["id"])
@@ -120,16 +122,15 @@ def poll(config: Config, include_remote=True):
         if config.webhook_queue_enabled:
             from .webhook_queue import pull
             try:
-                pull(db)
+                pull(db, config.root / "queue-credentials.json")
             except Exception as exc:
                 logging.warning("Webhook queue poll failed (%s); local processing continues", type(exc).__name__)
         results=[]
-        while True:
+        for _ in range(100):
             result=process_one(config,db)
             if result is None:break
             results.append(dict(result))
             if result["source_kind"] == "webhook_mp4":
                 results[-1].pop("source", None)
-            if result["state"] != "completed": break
         return results
     finally: db.close()

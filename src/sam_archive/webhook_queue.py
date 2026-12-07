@@ -4,14 +4,23 @@ import json
 import logging
 import os
 import re
-import time
+import ssl
+import subprocess
+import sys
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPSHandler, HTTPRedirectHandler, Request, build_opener
 
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
+
+
+def verified_opener():
+    # python.org builds can lack their default CA bundle on macOS.
+    fallback = (sys.platform == "darwin" and not ssl.get_default_verify_paths().cafile)
+    context = ssl.create_default_context(cafile="/etc/ssl/cert.pem" if fallback else None)
+    return build_opener(NoRedirect(), HTTPSHandler(context=context))
 
 
 def media_url(url):
@@ -27,18 +36,17 @@ def download(url, work, timeout, budget):
         raise RuntimeError("Spool capacity exhausted")
     target = work / "webhook.mp4"
     partial = target.with_suffix(".partial")
-    deadline = time.monotonic() + timeout
     try:
-        with build_opener(NoRedirect()).open(url, timeout=min(timeout, 30)) as response:
-            if response.status != 200:
-                raise RuntimeError("Media unavailable")
-            with partial.open("wb") as output:
-                remaining = budget
-                while chunk := response.read1(65536):
-                    remaining -= len(chunk)
-                    if remaining < 0 or time.monotonic() > deadline:
-                        raise RuntimeError("Media transfer exceeded limits")
-                    output.write(chunk)
+        result = subprocess.run([
+            "curl", "--disable", "--silent", "--fail", "--proto", "=https",
+            "--max-time", str(timeout), "--connect-timeout", "20",
+            "--max-filesize", str(budget), "--output", str(partial),
+            "--write-out", "%{http_code}", "--url", url,
+        ], capture_output=True, text=True, timeout=timeout + 5)
+        if result.returncode or result.stdout != "200":
+            raise RuntimeError(f"Media transfer failed (curl {result.returncode}, HTTP {result.stdout})")
+        if partial.stat().st_size > budget:
+            raise RuntimeError("Media transfer exceeded spool capacity")
         partial.replace(target)
         return target
     finally:
@@ -62,10 +70,15 @@ def handoff(db, rpc):
         logging.info("Webhook handoff complete for X post %s", post)
 
 
-def pull(db):
-    base = os.environ.get("SAM_QUEUE_URL", "")
-    key = os.environ.get("SAM_QUEUE_PUBLIC_KEY")
-    token = os.environ.get("SAM_QUEUE_TOKEN")
+def pull(db, credentials=None):
+    saved = {}
+    if credentials is not None and credentials.exists():
+        if credentials.stat().st_mode & 0o077:
+            raise ValueError("Queue credentials must be owner-only")
+        saved = json.loads(credentials.read_text(encoding="utf-8"))
+    base = os.environ.get("SAM_QUEUE_URL") or saved.get("url", "")
+    key = os.environ.get("SAM_QUEUE_PUBLIC_KEY") or saved.get("public_key")
+    token = os.environ.get("SAM_QUEUE_TOKEN") or saved.get("token")
     if not re.fullmatch(r"https://[a-z0-9]+\.supabase\.co", base) or not key or not token:
         raise ValueError("Missing or invalid queue configuration")
 
@@ -73,7 +86,7 @@ def pull(db):
         request = Request(base + "/rest/v1/rpc/sam_queue",
                           data=json.dumps({"token": token, "delivered": delivered}).encode(),
                           headers={"apikey": key, "Content-Type": "application/json"})
-        with build_opener(NoRedirect()).open(request, timeout=10) as response:
+        with verified_opener().open(request, timeout=10) as response:
             return json.load(response) if delivered is None else None
 
     handoff(db, rpc)
