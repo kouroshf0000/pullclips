@@ -20,3 +20,4 @@ demo-output/
 rclone.conf
 .env*
 config.local.toml
+supabase/.temp/
