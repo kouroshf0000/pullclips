@@ -1,0 +1,18 @@
+[Unit]
+Description=Sam Dailey video archive poll
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=sam-archive
+Group=sam-archive
+WorkingDirectory=/opt/sam-archive
+ExecStart=/opt/sam-archive/.venv/bin/sam-archive poll --config /etc/sam-archive/config.toml
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/sam-archive /var/log/sam-archive
+UMask=0077
+TimeoutStartSec=40min

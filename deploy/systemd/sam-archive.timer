@@ -1,0 +1,12 @@
+[Unit]
+Description=Poll Sam Dailey archive every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Persistent=true
+RandomizedDelaySec=20
+Unit=sam-archive.service
+
+[Install]
+WantedBy=timers.target

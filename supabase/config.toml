@@ -1,0 +1,4 @@
+project_id = "sam-archive"
+
+[functions.sam-webhook]
+verify_jwt = false

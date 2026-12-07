@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sam-dailey-archiver"
+version = "0.1.0"
+description = "Durable, outbound-only video archiver"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+sam-archive = "sam_archive.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
